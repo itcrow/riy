@@ -2,6 +2,8 @@
 
 This document outlines the internal architectural decisions, lifecycle patterns, memory management, and network mechanics of the **Riy** master-less GitOps orchestrator.
 
+**Related:** [MANIFEST_SCHEMA.md](MANIFEST_SCHEMA.md) · [CONTROL_PLANE_API.md](CONTROL_PLANE_API.md) · [PLATFORM_REQUIREMENTS.md](PLATFORM_REQUIREMENTS.md)
+
 ## **1. Process & User Isolation Model («User = Namespace»)**
 
 Riy intentionally rejects the multi-tenant namespace model of traditional orchestrators (which rely on software API boundaries). Instead, it maps logical namespaces directly to **Linux OS User Boundaries**.
@@ -125,6 +127,45 @@ Riy abandons Etcd/Raft log-replication to optimize resource usage. Instead, it p
    * *Binpack:* saturates the highest density host first before tripping resource thresholds.
 5. Scale commands are pushed over mTLS to the specific node target.
 
+### **4.2 Leader Election Algorithm**
+
+```
+On every memberlist membership change (or every 5s heartbeat):
+  alive ← sorted list of node IDs currently in local memberlist view
+  leader ← alive[0]   // lexicographically smallest ID
+
+  if self.node_id == leader:
+      role ← LEADER
+      start or continue Reconciliation Loop
+  else:
+      role ← STANDBY
+      stop Reconciliation Loop (if running)
+```
+
+Properties:
+
+* **Deterministic:** All nodes with the same memberlist view elect the same leader.
+* **No extra consensus protocol:** No Raft/Etcd — leader is derived, not voted.
+* **Fast failover:** When the current leader leaves the cluster, the next-smallest ID among survivors becomes leader on the next membership event (<2s).
+
+### **4.3 Network Partition Handling (Split-Brain Guard)**
+
+During a network partition, disconnected segments may compute **different** leaders. To prevent destructive concurrent scaling:
+
+1. **Quorum gate:** The Leader runs the Reconciliation Loop only if it sees a **majority** of configured nodes in memberlist (`alive_count > total_configured / 2`).
+2. **Partition behavior:** A minority partition elects a local leader but **pauses** all `ReconcileScale` operations (`FailedPrecondition` on incoming scale RPCs from that leader).
+3. **localMap immutability:** Each node treats its own Podman-derived `localMap` as ground truth regardless of partition state. DNS on a node always reflects locally running pods.
+4. **Resume:** When the partition heals and memberlist converges, the global leader (min ID among the full alive set) resumes reconciliation from the Git manifest desired state.
+
+```
+Partition A (nodes 1,2)          Partition B (node 3 alone)
+─────────────────────────        ─────────────────────────
+Leader = node-1 (quorum ✓)       Leader = node-3 (no quorum ✗)
+Scaling ACTIVE                   Scaling PAUSED
+```
+
+5. **Stale remoteMap cleanup:** On `NotifyLeave`, all `remoteMap` entries for the departed `node_id` are purged immediately on every surviving node.
+
 ## **5. Network Architecture & Transit Isolation (nftables)**
 
 Workload isolation is handled programmatically at the Linux kernel level via a custom, atomic **nftables** ruleset.
@@ -197,3 +238,54 @@ EOF
 ```
 
 5. System state is processed without service disruptions to alternative, active production workloads sharing the system environment.
+
+---
+
+## **8. Host Provisioning & Platform Variants**
+
+Riy separates **host provisioning** (OS, base packages, system daemons) from **workload provisioning** (namespaces, Quadlets, mesh, ACL). This boundary enables multiple host platforms without changing the workload model.
+
+### **8.1 Generic Linux (MVP — Fedora / RHEL)**
+
+Greenfield bootstrap uses SSH and the host package manager:
+
+```
+riy CLI  ──SSH──►  target VM
+                    ├─ dnf/apt install podman, bird, wireguard, nftables
+                    ├─ deploy riyd, coredns, caddy (systemd units)
+                    └─ enable IP forwarding, internal CA
+```
+
+Brownfield import skips package installation; `riyd` attaches to an existing Podman environment.
+
+### **8.2 NixOS (under evaluation, post-MVP)**
+
+On NixOS, host state is declared in `configuration.nix` / flakes rather than mutated by imperative package installs. Riy integration follows the same workload path (User=Namespace, Quadlets under `/home/riy-{ns}/`), but Greenfield bootstrap differs:
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│  NixOS host layer (declarative, immutable /nix/store)       │
+│  podman, bird, wireguard, nftables, riyd systemd unit       │
+│  configured via NixOS module or operator flake              │
+└──────────────────────────┬──────────────────────────────────┘
+                           │ Brownfield: managedDependencies: false
+                           ▼
+┌─────────────────────────────────────────────────────────────┐
+│  Riy workload layer (GitOps cluster.yaml)                   │
+│  riyd → Quadlets, mesh, DNS, nftables sets for namespaces   │
+└─────────────────────────────────────────────────────────────┘
+```
+
+**Why consider NixOS:**
+
+* Reproducible host closures complement GitOps workload manifests.
+* Immutable system store reduces host drift and supply-chain risk.
+* Strong fit for privacy-focused, EU-hosted, and critical-infrastructure operators.
+
+**Constraints:**
+
+* MVP Greenfield (`managedDependencies: true` + `dnf`/`apt` over SSH) does **not** apply to NixOS without a dedicated bootstrap backend.
+* First NixOS support target: **Brownfield** on a host where Podman rootless + linger are already enabled in Nix config.
+* Mixed clusters (Fedora + NixOS workers) are allowed if Quadlet/Podman behaviour is equivalent.
+
+See [PLATFORM_REQUIREMENTS.md](PLATFORM_REQUIREMENTS.md) § NixOS for open questions and spike checklist.

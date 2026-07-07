@@ -27,6 +27,9 @@ The system is built on full separation of the **Control Plane** and **Data Plane
 
 The agent is implemented in **Go** with strict memory control. It runs as a root system service (requires CAP_NET_ADMIN, CAP_CHOWN, CAP_SETUID, CAP_SETGID).
 
+Control Plane RPC specification: [docs/CONTROL_PLANE_API.md](docs/CONTROL_PLANE_API.md).  
+Host requirements: [docs/PLATFORM_REQUIREMENTS.md](docs/PLATFORM_REQUIREMENTS.md).
+
 ### **3.1. Memory Structure (Dual-Client In-Memory Cache)**
 
 To prevent split-brain effects, the IP address map for DNS is split:
@@ -73,6 +76,7 @@ For fast onboarding of new servers, working with existing infrastructure, and pa
   - The CLI fully skips OS package installation and kernel configuration.
   - Only deployment, configuration, and startup of the riyd control binary on top of the existing Podman environment is performed.
   - Running containers already on the server at import time are not stopped and continue without downtime (Zero-Downtime Overlay).
+  - **NixOS (under evaluation):** Brownfield import on a NixOS host with Podman rootless + linger pre-configured in `configuration.nix` — see [PLATFORM_REQUIREMENTS.md](docs/PLATFORM_REQUIREMENTS.md) § NixOS.
 3. **Multi-Manifest Overlay Mode:** Working with multiple separate manifests deployed to the same physical server pool.
   - Each manifest operates on *its own* independent set of namespaces (Scoped Lifecycle).
   - When applying a new manifest file to the same servers, the Agent sees that the global infrastructure layer (WireGuard Mesh, OSPF/BIRD) is already configured. It skips network initialization and atomically creates only new Linux users, systemd quotas, and pods for namespaces specified in that file.
@@ -98,7 +102,9 @@ systemctl set-property user-$(id -u riy-marketing).slice CPUAccounting=true CPUQ
 
 ### **6.1. Declarative YAML Manifest (`cluster.yaml`)**
 
-Single source of truth in Git. Describes infrastructure, applications (pods, containers, init containers, secrets, and client VPN tunnels), network filtering rules (ACL), and ingress rules:
+Single source of truth in Git. Describes infrastructure, applications (pods, containers, init containers, secrets, and client VPN tunnels), network filtering rules (ACL), and ingress rules.
+
+Full field reference: [docs/MANIFEST_SCHEMA.md](docs/MANIFEST_SCHEMA.md).
 
 ```yaml
 apiVersion: riy.io/v1alpha1

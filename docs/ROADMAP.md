@@ -8,21 +8,41 @@ The plan is grouped into **3 milestones** of two sprints each. The first working
 
 | Parameter | Value |
 |-----------|-------|
-| Calendar duration | 6 months |
+| Research phase | **M0: Research** |
+| Development duration | 6 months |
 | Sprints | 6 × 2 weeks of engineering work |
 | Workload | ~20 hrs/week (~80 hrs/month) |
-| Total effort | ~480 hrs |
+| Total development effort | ~480 hrs |
 | Methodology | Agile / Scrum |
 | Implementation language | Go |
 | MVP critical core | Sprints 1–3 (months 1–3) |
 
 ### Calendar timeline
 
-| Milestone | Sprints | Months | Focus |
+| Milestone | Sprints | Period | Focus |
 |-----------|---------|--------|-------|
-| 1 | 1–2 | 1–2 | Local core, OS isolation, Quadlets |
-| 2 | 3–4 | 3–4 | Mesh, WireGuard, CoreDNS, post-quantum mTLS |
-| 3 | 5–6 | 5–6 | nftables, client tunnels, bootstrap, testing |
+| **0** | — | Preparation | Research, architecture, spikes |
+| 1 | 1–2 | Months 1–2 | Local core, OS isolation, Quadlets |
+| 2 | 3–4 | Months 3–4 | Mesh, WireGuard, CoreDNS, post-quantum mTLS |
+| 3 | 5–6 | Months 5–6 | nftables, client tunnels, bootstrap, testing |
+
+---
+
+## **🟣 Milestone 0: Research**
+
+**Goal:** Finalize architecture and validate key technical assumptions before starting M1.
+
+* [x] **R0.1:** Architecture & technical specification (README, ARCHITECTURAL_NOTES, license, schema, API, platform reqs)
+* [ ] **R0.2:** Project documentation & positioning (pitch, abstract, risk analysis)
+* [ ] **R0.3:** Spike — Podman Quadlets & User=Namespace on test host
+* [ ] **R0.4:** Spike — WireGuard mesh + BIRD OSPF (2–3 VMs)
+* [ ] **R0.5:** Spike — post-quantum crypto stack for Go (CIRCL, ML-KEM, ML-DSA)
+* [ ] **R0.6:** Competitive landscape & positioning (K8s, Nomad, k3s, etc.)
+* [ ] **R0.7:** Spike — CoreDNS + gRPC plugin (3-tier DNS cascade, localhost PoC)
+
+**🎯 Deliverable R0:** Research complete, key spikes validated — ready for **M1 / Sprint 1**.
+
+> GitHub: [Milestone M0](https://github.com/itcrow/riy/milestone/4) · Issues #24–#31
 
 ---
 
